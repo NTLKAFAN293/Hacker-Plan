@@ -47,39 +47,54 @@ async function sendVerificationCode(discordUsername: string): Promise<{ success:
       };
     }
 
-    const users = client.users.cache;
-    let targetUser = null;
+    console.log(`[SEARCH] Looking for user: ${discordUsername}`);
+    console.log(`[GUILDS] Bot is in ${client.guilds.cache.size} guilds`);
 
+    let targetUser = null;
+    const searchTerm = discordUsername.toLowerCase();
+
+    // البحث الأول: في cache المستخدمين
+    const users = client.users.cache;
     for (const [id, user] of users) {
-      if (user.username.toLowerCase() === discordUsername.toLowerCase() ||
-          user.tag.toLowerCase() === discordUsername.toLowerCase()) {
+      if (user.username.toLowerCase() === searchTerm) {
+        console.log(`[FOUND] User found in cache: ${user.username} (${user.id})`);
         targetUser = user;
         break;
       }
     }
 
+    // البحث الثاني: في جميع السيرفرات المشتركة
     if (!targetUser) {
+      console.log(`[SEARCH] Searching in guilds...`);
       const allGuilds = client.guilds.cache;
       for (const [guildId, guild] of allGuilds) {
         try {
-          const members = await guild.members.fetch();
+          console.log(`[SEARCH] Fetching members from guild: ${guild.name}`);
+          const members = await guild.members.fetch({ limit: 1000 });
+          console.log(`[SEARCH] Guild ${guild.name} has ${members.size} members`);
+          
           for (const [memberId, member] of members) {
-            if (member.user.username.toLowerCase() === discordUsername.toLowerCase() ||
-                member.user.tag.toLowerCase() === discordUsername.toLowerCase()) {
+            const memberUsername = member.user.username.toLowerCase();
+            if (memberUsername === searchTerm) {
+              console.log(`[FOUND] User found in guild ${guild.name}: ${member.user.username} (${member.user.id})`);
               targetUser = member.user;
               break;
             }
           }
           if (targetUser) break;
         } catch (e) {
+          console.error(`[ERROR] Failed to fetch members from guild ${guildId}:`, e);
           continue;
         }
       }
     }
 
     if (!targetUser) {
-      return { success: false, message: "لم يتم العثور على المستخدم. تأكد أنك في سيرفر مشترك مع البوت." };
+      console.log(`[NOT_FOUND] User ${discordUsername} not found in any guild`);
+      return { success: false, message: "لم يتم العثور على المستخدم. تأكد أنك في سيرفر مشترك مع البوت وأدخل اسم المستخدم بدون #" };
     }
+
+    console.log(`[SUCCESS] Found user: ${targetUser.username} (${targetUser.id})`);
 
     await db.update(verificationCodes)
       .set({ used: true })
