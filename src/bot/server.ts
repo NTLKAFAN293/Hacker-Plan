@@ -1,0 +1,148 @@
+import { createServer } from "http";
+import { client } from "./index";
+import { db, verificationCodes } from "../db";
+import { eq, and } from "drizzle-orm";
+import { nanoid } from "nanoid";
+import { randomBytes } from "crypto";
+
+const rateLimitMap = new Map<string, { count: number; resetAt: number }>();
+const MAX_REQUESTS = 3;
+const RATE_LIMIT_WINDOW = 5 * 60 * 1000;
+
+function generateSecureCode(): string {
+  const bytes = randomBytes(6);
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  let code = "";
+  for (let i = 0; i < 8; i++) {
+    code += chars[bytes[i % 6] % chars.length];
+  }
+  return code;
+}
+
+function checkRateLimit(username: string): { allowed: boolean; retryAfter?: number } {
+  const now = Date.now();
+  const key = username.toLowerCase();
+  const entry = rateLimitMap.get(key);
+
+  if (!entry || now > entry.resetAt) {
+    rateLimitMap.set(key, { count: 1, resetAt: now + RATE_LIMIT_WINDOW });
+    return { allowed: true };
+  }
+
+  if (entry.count >= MAX_REQUESTS) {
+    return { allowed: false, retryAfter: Math.ceil((entry.resetAt - now) / 1000) };
+  }
+
+  entry.count++;
+  return { allowed: true };
+}
+
+async function sendVerificationCode(discordUsername: string): Promise<{ success: boolean; message: string }> {
+  try {
+    const rateLimit = checkRateLimit(discordUsername);
+    if (!rateLimit.allowed) {
+      return {
+        success: false,
+        message: `تم تجاوز الحد المسموح. حاول مرة أخرى بعد ${rateLimit.retryAfter} ثانية.`
+      };
+    }
+
+    const users = client.users.cache;
+    let targetUser = null;
+
+    for (const [id, user] of users) {
+      if (user.username.toLowerCase() === discordUsername.toLowerCase() ||
+          user.tag.toLowerCase() === discordUsername.toLowerCase()) {
+        targetUser = user;
+        break;
+      }
+    }
+
+    if (!targetUser) {
+      const allGuilds = client.guilds.cache;
+      for (const [guildId, guild] of allGuilds) {
+        try {
+          const members = await guild.members.fetch();
+          for (const [memberId, member] of members) {
+            if (member.user.username.toLowerCase() === discordUsername.toLowerCase() ||
+                member.user.tag.toLowerCase() === discordUsername.toLowerCase()) {
+              targetUser = member.user;
+              break;
+            }
+          }
+          if (targetUser) break;
+        } catch (e) {
+          continue;
+        }
+      }
+    }
+
+    if (!targetUser) {
+      return { success: false, message: "لم يتم العثور على المستخدم. تأكد أنك في سيرفر مشترك مع البوت." };
+    }
+
+    await db.update(verificationCodes)
+      .set({ used: true })
+      .where(and(
+        eq(verificationCodes.discordUsername, discordUsername.toLowerCase()),
+        eq(verificationCodes.used, false)
+      ));
+
+    const code = generateSecureCode();
+    const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+
+    await db.insert(verificationCodes).values({
+      id: nanoid(),
+      discordUsername: discordUsername.toLowerCase(),
+      discordId: targetUser.id,
+      code,
+      expiresAt,
+    });
+
+    await targetUser.send({
+      embeds: [{
+        title: "🔐 رمز التحقق",
+        description: `رمز التحقق الخاص بك هو:\n\n**${code}**\n\nهذا الرمز صالح لمدة 10 دقائق.`,
+        color: 0x5865F2,
+        timestamp: new Date().toISOString(),
+      }]
+    });
+
+    return { success: true, message: "تم إرسال رمز التحقق إلى رسائلك الخاصة." };
+  } catch (error: any) {
+    console.error("Error sending verification code:", error);
+    if (error.code === 50007) {
+      return { success: false, message: "لا يمكن إرسال رسالة خاصة. تأكد أن الرسائل الخاصة مفتوحة." };
+    }
+    return { success: false, message: "حدث خطأ أثناء إرسال رمز التحقق." };
+  }
+}
+
+export function startBotServer(port: number = 3001) {
+  const server = createServer(async (req, res) => {
+    res.setHeader("Content-Type", "application/json");
+
+    if (req.method === "POST" && req.url === "/verify-send-code") {
+      let body = "";
+      req.on("data", chunk => body += chunk);
+      req.on("end", async () => {
+        try {
+          const { username } = JSON.parse(body);
+          const result = await sendVerificationCode(username);
+          res.writeHead(200);
+          res.end(JSON.stringify(result));
+        } catch (error) {
+          res.writeHead(500);
+          res.end(JSON.stringify({ success: false, message: "خطأ في المعالجة" }));
+        }
+      });
+    } else {
+      res.writeHead(404);
+      res.end(JSON.stringify({ error: "Not found" }));
+    }
+  });
+
+  server.listen(port, () => {
+    console.log(`Bot server running on port ${port}`);
+  });
+}

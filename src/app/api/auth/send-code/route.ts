@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
+const BOT_SERVER_URL = "http://localhost:3001";
+
 export async function POST(request: NextRequest) {
   try {
     const { username } = await request.json();
@@ -8,9 +10,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, message: "يرجى إدخال اسم المستخدم" });
     }
 
-    const { sendVerificationCode } = await import("@/bot/index");
-    const result = await sendVerificationCode(username);
+    const response = await fetch(`${BOT_SERVER_URL}/verify-send-code`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username }),
+    });
 
+    const result = await response.json();
     return NextResponse.json(result);
   } catch (error) {
     console.error("Error sending code:", error);
