@@ -31,13 +31,18 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ success: false, message: "المستخدم غير موجود" });
     }
 
-    const { getUserGuilds } = await import("@/bot/index");
-    const guilds = await getUserGuilds(user.discordId);
+    const botResponse = await fetch("http://localhost:3001/get-user-guilds", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ discordId: user.discordId }),
+    });
+
+    const botData = await botResponse.json();
 
     return NextResponse.json({
       success: true,
       user: { username: user.username },
-      guilds,
+      guilds: botData.guilds || [],
     });
   } catch (error) {
     console.error("Error fetching guilds:", error);

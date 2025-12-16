@@ -4,6 +4,7 @@ import { db, verificationCodes } from "../db";
 import { eq, and } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { randomBytes } from "crypto";
+import { PermissionFlagsBits } from "discord.js";
 
 const rateLimitMap = new Map<string, { count: number; resetAt: number }>();
 const MAX_REQUESTS = 3;
@@ -144,6 +145,28 @@ async function sendVerificationCode(discordUsername: string): Promise<{ success:
   }
 }
 
+async function getUserGuilds(discordId: string) {
+  const userGuilds: any[] = [];
+  
+  for (const [guildId, guild] of client.guilds.cache) {
+    try {
+      const member = await guild.members.fetch(discordId).catch(() => null);
+      if (member && member.permissions.has(PermissionFlagsBits.Administrator)) {
+        userGuilds.push({
+          id: guild.id,
+          name: guild.name,
+          icon: guild.iconURL({ size: 128 }),
+          memberCount: guild.memberCount,
+        });
+      }
+    } catch (e) {
+      continue;
+    }
+  }
+
+  return userGuilds;
+}
+
 export function startBotServer(port: number = 3001) {
   const server = createServer(async (req, res) => {
     res.setHeader("Content-Type", "application/json");
@@ -157,6 +180,20 @@ export function startBotServer(port: number = 3001) {
           const result = await sendVerificationCode(username);
           res.writeHead(200);
           res.end(JSON.stringify(result));
+        } catch (error) {
+          res.writeHead(500);
+          res.end(JSON.stringify({ success: false, message: "خطأ في المعالجة" }));
+        }
+      });
+    } else if (req.method === "POST" && req.url === "/get-user-guilds") {
+      let body = "";
+      req.on("data", chunk => body += chunk);
+      req.on("end", async () => {
+        try {
+          const { discordId } = JSON.parse(body);
+          const guilds = await getUserGuilds(discordId);
+          res.writeHead(200);
+          res.end(JSON.stringify({ success: true, guilds }));
         } catch (error) {
           res.writeHead(500);
           res.end(JSON.stringify({ success: false, message: "خطأ في المعالجة" }));

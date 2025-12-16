@@ -1,4 +1,4 @@
-import { Client, GatewayIntentBits, Partials, Events, PermissionFlagsBits } from "discord.js";
+import { Client, GatewayIntentBits, Partials, Events } from "discord.js";
 import { db, guilds, guildConfigs, protectionSettings, commandConfigs } from "../db";
 import { eq } from "drizzle-orm";
 import { nanoid } from "nanoid";
@@ -87,28 +87,6 @@ client.on(Events.MessageCreate, async (message) => {
     await handleCommand(message, client, db);
   }
 });
-
-export async function getUserGuilds(discordId: string) {
-  const userGuilds: any[] = [];
-  
-  for (const [guildId, guild] of client.guilds.cache) {
-    try {
-      const member = await guild.members.fetch(discordId).catch(() => null);
-      if (member && member.permissions.has(PermissionFlagsBits.Administrator)) {
-        userGuilds.push({
-          id: guild.id,
-          name: guild.name,
-          icon: guild.iconURL({ size: 128 }),
-          memberCount: guild.memberCount,
-        });
-      }
-    } catch (e) {
-      continue;
-    }
-  }
-
-  return userGuilds;
-}
 
 export { client };
 
