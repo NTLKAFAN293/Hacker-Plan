@@ -75,8 +75,19 @@ async function sendVerificationCode(discordUsername: string): Promise<{ success:
           
           for (const [memberId, member] of members) {
             const memberUsername = member.user.username.toLowerCase();
-            if (memberUsername === searchTerm) {
-              console.log(`[FOUND] User found in guild ${guild.name}: ${member.user.username} (${member.user.id})`);
+            const memberDisplayName = member.displayName.toLowerCase();
+            const memberGlobalName = (member.user.globalName || "").toLowerCase();
+            const memberNickname = (member.nickname || "").toLowerCase();
+            
+            // البحث بـ username أو display name أو global name أو nickname
+            if (memberUsername === searchTerm || 
+                memberDisplayName === searchTerm || 
+                memberGlobalName === searchTerm ||
+                memberNickname === searchTerm ||
+                memberUsername.includes(searchTerm) ||
+                memberDisplayName.includes(searchTerm) ||
+                memberGlobalName.includes(searchTerm)) {
+              console.log(`[FOUND] User found in guild ${guild.name}: ${member.user.username} / ${member.displayName} (${member.user.id})`);
               targetUser = member.user;
               break;
             }
@@ -91,7 +102,7 @@ async function sendVerificationCode(discordUsername: string): Promise<{ success:
 
     if (!targetUser) {
       console.log(`[NOT_FOUND] User ${discordUsername} not found in any guild`);
-      return { success: false, message: "لم يتم العثور على المستخدم. تأكد أنك في سيرفر مشترك مع البوت وأدخل اسم المستخدم بدون #" };
+      return { success: false, message: "لم يتم العثور على المستخدم. تأكد من إدخال اسم المستخدم الصحيح (username) وليس الاسم المعروض. يمكنك معرفته من إعدادات حسابك في ديسكورد." };
     }
 
     console.log(`[SUCCESS] Found user: ${targetUser.username} (${targetUser.id})`);
