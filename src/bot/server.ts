@@ -13,7 +13,7 @@ function generateSecureCode(): string {
   const bytes = randomBytes(6);
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   let code = "";
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < 6; i++) {
     code += chars[bytes[i % 6] % chars.length];
   }
   return code;
